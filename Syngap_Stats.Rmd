@@ -1,0 +1,1216 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval=TRUE)
+```
+
+Load all packages
+```{r}
+library(tidyverse)
+library(broom)
+library(lme4)
+library(ggExtra)
+library(ggthemes)
+library(scales)
+library(Hmisc)
+library(Metrics)
+library(plotrix)
+library(RColorBrewer) # import color palettes
+library(zoo) # some mathematical functions that are useful
+library(tibbletime)
+library(agricolae) # post hoc Tukey test
+library(rstatix)
+library(paletteer)
+library(emmeans)
+```
+
+## **Analysis of Syngape8 animals recorded from somatosensory and motor areas during long term EEG recordings**\
+
+The aim of this analysis is to determine if there is any significant difference in seizure and sleep parameters in SYNGAPE8 animals injected with the endogenous syngap protein (SYN20/SYN21) injected into the Thalamus (Th) or whole brain (IVC) and those injected with a control virus (PBS). Wild types (WT) are used as control. Several parameters will be analysed including:  
+
+- number and duration of seizures
+- average time spent in wakefulness, nrem and rem in a 24 hour period
+- average number of wakeful, nrem and rem bouts in a 24 hour period
+- average length of aforementioned bouts in a 24 hour period
+- all of the above but on an hour by hour basis\  
+
+**Note:**\
+The analysis throughout is split into several groups:\
+1. Thalamus injected animals using the SYN20 virus\
+2. Thalamus injected animals using the SYN21 virus\
+3. ICV injected animals using the SYN20 virus\
+4. ICV injected animals using the SYN21 virus\
+
+
+### Seizure analysis\
+
+First we want to see whether the number of seizures differs between treatment groups in IVC and TH injected animals.\
+
+Load seizure data
+```{r}
+#set working directory
+setwd("/Users/sarahtennant/Work_EEGCore/Analysis/SYNGAPE8_comp/Data") 
+
+# load data on spike wave discharges
+data_swd_icv = read.csv("SYNGAPE8_SWD_OVERALL_ICV2.csv", header = TRUE)
+data_swd_th = read.csv("SYNGAPE8_SWD_OVERALL_TH.csv", header = TRUE)
+
+```
+
+#### ICV injected animals : syn20 virus\
+
+Filter dataframe to show only animals injected with the SYN20 virus
+```{r}
+data_swd_icv_syn20 <- data_swd_icv  %>%
+  filter(Group != "HET - SYN21")
+```
+
+Look at data a little - start with icv injected animals
+```{r}
+data_summary <- data_swd_icv_syn20  %>%
+  select(Group, Animal_ID, N_event, mean_dur) %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean = mean(N_event), sdt = sd(N_event), sem = sd(N_event)/sqrt(n()))
+print(data_summary)
+```
+
+plot the data
+```{r}
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN20")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean), stat="identity", alpha = 0.9) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean)-sem, ymax=as.numeric(mean)+sem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_swd_icv_syn20, aes(x = as.factor(Group), y = as.numeric(N_event)), position = position_jitter(seed = 1, width = 0.2), alpha=0.9) +
+  scale_fill_paletteer_d("nationalparkcolors::ArcticGates") +
+  labs(y="Mean number of seizures", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanSeizures_groups_icv_syn20.png",width = 2, height = 2.5)
+
+```
+
+Now run Kruskal-Wallis test to see if seizure number or duration differ significantly between groups\
+**Note** : The Kruskal-Wallis H test is a non-parametric method used to determine if there are statistically significant differences between three or more independent groups on a continuous or ordinal dependent variable. It acts as an alternative to one-way ANOVA when data is not normally distributed. https://numiqo.com/tutorial/kruskal-wallis-test  
+```{r}
+# first look at number of seizures
+kruskal.test(N_event ~ Group, data = data_swd_icv_syn20)
+# then duration of seizures
+kruskal.test(mean_dur ~ Group, data = data_swd_icv_syn20)
+
+```
+
+**Note** : from above it looks like the duration if seizures in this group is significant, so lets run a pairwise comparison to find out which groups are significantly different\
+
+Perform Post-hoc Dunn's test with Holm correction\
+This is a Post-hoc test for Kruskal-Wallis. It uses the same data as the Kruskal-Wallis to test differences between any two groups. Specifically, the Dunn's (1964) z-test approximation is calculated as the difference in mean rank scores divided by the rank pooled variance estimate for two groups. It is often used after conducting a statistical test that compares means, such as an analysis of variance (ANOVA) or the Kruskal-Wallis test.
+```{r}
+dunn_result <- data_swd_icv_syn20 %>% dunn_test(N_event ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+```
+This shows the result is not significant if the pvalue is adjusted \
+
+**summary finding : duration and number of seizures does not significantly differ in ICV animals injected with the Syn20 virus**\
+
+
+#### ICV injected animals : syn21 virus
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_swd_icv_syn21 <- data_swd_icv  %>%
+  filter(Group != "HET - SYN20")
+```
+
+Look at data a little
+```{r}
+data_summary <- data_swd_icv_syn21  %>%
+  select(Group, Animal_ID, N_event, mean_dur) %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean = mean(N_event), sdt = sd(N_event), sem = sd(N_event)/sqrt(n()))
+print(data_summary)
+```
+
+Plot the data
+```{r}
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN21")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean), stat="identity", alpha = 0.9) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean)-sem, ymax=as.numeric(mean)+sem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_swd_icv_syn21, aes(x = as.factor(Group), y = as.numeric(N_event)), position = position_jitter(seed = 1, width = 0.2), alpha=0.9) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  #scale_fill_paletteer_d("nationalparkcolors::ArcticGates") +
+  labs(y="Mean number of seizures", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanSeizures_groups_icv_syn21.png",width = 2, height = 2.5)
+
+```
+Now run Kruskal-Wallis test to see if seizure number or duration differ significantly between groups
+```{r}
+# first look at number of seizures
+kruskal.test(N_event ~ Group, data = data_swd_icv_syn21)
+# then duration of seizures
+kruskal.test(mean_dur ~ Group, data = data_swd_icv_syn21)
+
+```
+
+**summary finding : duration and number of seizures does not significantly differ in ICV animals injected with the Syn21 virus**\
+
+
+#### TH injected animals : syn20 virus\
+
+Filter dataframe to show only SYN20 virus
+```{r}
+data_swd_th_syn20 <- data_swd_th  %>%
+  filter(Group != "HET - SYN21")
+```
+
+Now we'll do the same but in TH injected animals
+So first lets look at the data 
+```{r}
+data_summary <- data_swd_th_syn20  %>%
+  select(Group, Animal_ID, N_event, mean_dur) %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean = mean(N_event), sdt = sd(N_event), sem = sd(N_event)/sqrt(n()))
+print(data_summary)
+```
+
+
+Now plot the data 
+```{r}
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN20")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean)-sem, ymax=as.numeric(mean)+sem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_swd_th_syn20, aes(x = factor(Group, level=level_order), y = as.numeric(N_event)), position = position_jitter(seed = 1, width = 0.2),) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean number of seizures", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanSeizures_groups_th_syn20.png",width = 2, height = 2.5)
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# first look at number of seizures
+kruskal.test(N_event ~ Group, data = data_swd_th_syn20)
+# Duration of seizures
+kruskal.test(mean_dur ~ Group, data = data_swd_th_syn20)
+
+```
+
+
+**Note** : from above it looks like the number is seizures in this group is significant, so lets run a pairwise comparison to find out which groups are significantly different
+
+Perform Post-hoc Dunn's test with Holm correction
+```{r}
+dunn_result <- data_swd_th_syn20 %>% dunn_test(N_event ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+```
+
+This pairwise comparison demonstrates that there is a significant difference between the HET-SYN20 and the WT-PBS with an adjusted p value of 0.02670584 
+
+**summary finding : number but not duration of seizures is significantly different in Th animals injected with the Syn20 virus**\
+
+
+#### TH injected animals : syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_swd_th_syn21 <- data_swd_th  %>%
+  filter(Group != "HET - SYN20")
+```
+
+So first lets look at the data 
+```{r}
+data_summary <- data_swd_th_syn21  %>%
+  select(Group, Animal_ID, N_event, mean_dur) %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean = mean(N_event), sdt = sd(N_event), sem = sd(N_event)/sqrt(n()))
+print(data_summary)
+```
+
+Now plot the data 
+```{r}
+
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN21")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean)-sem, ymax=as.numeric(mean)+sem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_swd_th_syn21, aes(x = factor(Group, level=level_order), y = as.numeric(N_event)), position = position_jitter(seed = 1, width = 0.2),) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean number of seizures", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanSeizures_groups_th_syn21.png",width = 2, height = 2.5)
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# first look at number of seizures
+kruskal.test(N_event ~ Group, data = data_swd_th_syn21)
+# Duration of seizures
+kruskal.test(mean_dur ~ Group, data = data_swd_th_syn21)
+
+```
+
+
+**Note** : from above it looks like the number is seizures in this group is significant, so lets run a pairwise comparison to find out which groups are significantly different
+
+Perform Post-hoc Dunn's test with Holm correction
+```{r}
+dunn_result <- data_swd_th_syn21 %>% dunn_test(N_event ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+```
+
+This pairwise comparison demonstrates that there is a significant difference between the HET-SYN21 and the WT-PBS with an adjusted p value of 0.001142807 
+
+**summary finding : number but not duration of seizures is significantly different in Th animals injected with the Syn21 virus**\
+
+
+### Sleep analysis ###\
+
+Now we'll look at parameters of different sleep states (Wake, REM, NREM) in IVC and thalamus injected animals to see if there is any difference between treatment groups. We are mainly interested in the total time (minutes) animals spend in each sleep state in a 24 hour period and the number and average length of bouts in a 24 hour period. \
+
+First load sleep data
+```{r}
+#set working directory again
+setwd("/Users/sarahtennant/Work_EEGCore/Analysis/SYNGAPE8_comp/Data") 
+
+# load sleep data
+data_sleep_icv = read.csv("analysis_all_animals_avg_ICV_2.csv", header = TRUE)
+data_sleep_th = read.csv("analysis_all_animals_avg_TH_new.csv", header = TRUE)
+
+```
+
+
+### ICV injected animals\
+
+#### total time spent in each sleep state - ICV injected - Syn20 virus\
+
+Filter dataframe to show only SYN20 virus
+```{r}
+data_sleep_icv_syn20 <- data_sleep_icv  %>%
+  filter(Group != "HET - SYN21")
+```
+
+Have a look at means between groups in ICV injected animals
+```{r}
+data_summary <- data_sleep_icv_syn20  %>%
+  select(Group, period, total_minutes_wake, total_minutes_nrem, total_minutes_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(total_minutes_wake), sdt_wake = sd(total_minutes_wake), sem_wake = sd(total_minutes_wake)/sqrt(n()),
+                   mean_nrem = mean(total_minutes_nrem), sdt_nrem = sd(total_minutes_nrem), sem_nrem = sd(total_minutes_nrem)/sqrt(n()),
+                   mean_rem = mean(total_minutes_rem), sdt_rem = sd(total_minutes_rem), sem_rem = sd(total_minutes_rem)/sqrt(n()))
+ 
+```
+
+Plot to have a look at data
+```{r}
+# total time spent in wake state
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN20")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_wake), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_wake), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_wake)-sdt_wake, ymax=as.numeric(mean_wake)+sdt_wake), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_icv_syn20, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_wake))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean wake minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanWakeTime_groups_icv_syn20.png",width = 4, height = 2.5)
+
+# total time spent in nrem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_nrem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_nrem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_nrem)-sdt_nrem, ymax=as.numeric(mean_nrem)+sdt_nrem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_icv_syn20, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_nrem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean nrem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanNREMTime_groups_icv_syn20.png",width = 4, height = 2.5)
+
+# total time spent in rem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_rem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_rem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_rem)-sdt_rem, ymax=as.numeric(mean_rem)+sdt_rem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_icv_syn20, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_rem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean rem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanREMTime_groups_icv_syn20.png",width = 4, height = 2.5)
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(total_minutes_wake ~ Group, data = data_sleep_icv_syn20)
+# then nrem 
+kruskal.test(total_minutes_nrem ~ Group, data = data_sleep_icv_syn20)
+# finally, rem
+kruskal.test(total_minutes_rem ~ Group, data = data_sleep_icv_syn20)
+
+```
+
+**summary finding : total time spent in each sleep state is not significantly different in ICV animals injected with the Syn20 virus**\
+
+
+#### total time spent in each sleep state - ICV injected - Syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_icv_syn21 <- data_sleep_icv  %>%
+  filter(Group != "HET - SYN20")
+```
+
+Have a look at means between groups in ICV injected animals
+```{r}
+data_summary <- data_sleep_icv_syn21  %>%
+  select(Group, period, total_minutes_wake, total_minutes_nrem, total_minutes_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(total_minutes_wake), sdt_wake = sd(total_minutes_wake), sem_wake = sd(total_minutes_wake)/sqrt(n()),
+                   mean_nrem = mean(total_minutes_nrem), sdt_nrem = sd(total_minutes_nrem), sem_nrem = sd(total_minutes_nrem)/sqrt(n()),
+                   mean_rem = mean(total_minutes_rem), sdt_rem = sd(total_minutes_rem), sem_rem = sd(total_minutes_rem)/sqrt(n()))
+```
+
+Plot to have a look at data
+```{r}
+# total time spent in wake state
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN21")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_wake), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_wake), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_wake)-sdt_wake, ymax=as.numeric(mean_wake)+sdt_wake), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_icv_syn21, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_wake))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean wake minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanWakeTime_groups_icv_syn21.png",width = 4, height = 2.5)
+
+# total time spent in nrem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_nrem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_nrem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_nrem)-sdt_nrem, ymax=as.numeric(mean_nrem)+sdt_nrem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_icv_syn21, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_nrem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean nrem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanNREMTime_groups_icv_syn21.png",width = 4, height = 2.5)
+
+# total time spent in rem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_rem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_rem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_rem)-sdt_rem, ymax=as.numeric(mean_rem)+sdt_rem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_icv_syn21, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_rem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean rem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanREMTime_groups_icv_syn21.png",width = 4, height = 2.5)
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(total_minutes_wake ~ Group, data = data_sleep_icv_syn21)
+# then nrem 
+kruskal.test(total_minutes_nrem ~ Group, data = data_sleep_icv_syn21)
+# finally, rem
+kruskal.test(total_minutes_rem ~ Group, data = data_sleep_icv_syn21)
+
+```
+
+**Note** : From above it looks like the total time spent in REM in this group is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn21 %>% dunn_test(total_minutes_rem ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+```
+
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and the HET-SYN21 with an adjusted p value of 0.003796888
+
+**summary finding : total time spent in rem sleep is significantly different in ICV animals injected with the Syn21 virus**\
+
+
+#### average bout duration in each sleep state - ICV injected - Syn20 virus\
+
+Now lets look at average bout duration between groups in ICV injected animals
+
+Filter dataframe to show only SYN20 virus
+```{r}
+data_sleep_icv_syn20 <- data_sleep_icv  %>%
+  filter(Group != "HET - SYN21")
+```
+
+Look at the data first to have a look at any group differences and check data
+```{r}
+data_summary <- data_sleep_icv_syn20  %>%
+  select(Group, period, avg_bout_duration_wake, avg_bout_duration_nrem, avg_bout_duration_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(avg_bout_duration_wake), sdt_wake = sd(avg_bout_duration_wake), sem_wake = sd(avg_bout_duration_wake)/sqrt(n()),
+                   mean_nrem = mean(avg_bout_duration_nrem), sdt_nrem = sd(avg_bout_duration_nrem), sem_nrem = sd(avg_bout_duration_nrem)/sqrt(n()),
+                   mean_rem = mean(avg_bout_duration_rem), sdt_rem = sd(avg_bout_duration_rem), sem_rem = sd(avg_bout_duration_rem)/sqrt(n()))
+ 
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(avg_bout_duration_wake ~ Group, data = data_sleep_icv_syn20)
+# nrem 
+kruskal.test(avg_bout_duration_nrem ~ Group, data = data_sleep_icv_syn20)
+# rem
+kruskal.test(avg_bout_duration_rem ~ Group, data = data_sleep_icv_syn20)
+
+```
+
+
+**Note** : from above it looks like both the average bout duration in wake and in REM is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+first for wake state
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn20 %>% dunn_test(avg_bout_duration_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and the HET-SYN20 with an adjusted p value of 0.001216438
+
+
+then for rem state
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn20 %>% dunn_test(avg_bout_duration_rem ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and WT-PBS with an adjusted p value of 0.007188845
+
+
+**summary finding : average bout duration in wake and rem sleep is significantly different in ICV animals injected with the Syn20 virus**\
+
+
+#### average bout duration in each sleep state - ICV injected - Syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_icv_syn21 <- data_sleep_icv  %>%
+  filter(Group != "HET - SYN20")
+```
+
+Look at the data first to have a look at any group differences and check data
+```{r}
+data_summary <- data_sleep_icv_syn21  %>%
+  select(Group, period, avg_bout_duration_wake, avg_bout_duration_nrem, avg_bout_duration_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(avg_bout_duration_wake), sdt_wake = sd(avg_bout_duration_wake), sem_wake = sd(avg_bout_duration_wake)/sqrt(n()),
+                   mean_nrem = mean(avg_bout_duration_nrem), sdt_nrem = sd(avg_bout_duration_nrem), sem_nrem = sd(avg_bout_duration_nrem)/sqrt(n()),
+                   mean_rem = mean(avg_bout_duration_rem), sdt_rem = sd(avg_bout_duration_rem), sem_rem = sd(avg_bout_duration_rem)/sqrt(n()))
+ 
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(avg_bout_duration_wake ~ Group, data = data_sleep_icv_syn21)
+# nrem 
+kruskal.test(avg_bout_duration_nrem ~ Group, data = data_sleep_icv_syn21)
+# rem
+kruskal.test(avg_bout_duration_rem ~ Group, data = data_sleep_icv_syn21)
+
+```
+
+
+**Note** : from above it looks like both the average bout duration in wake and in REM is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+first for wake state
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn21 %>% dunn_test(avg_bout_duration_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and the HET-SYN21 with an adjusted p value of 0.001978193
+
+then for rem state
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn21 %>% dunn_test(avg_bout_duration_rem ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and the HET-SYN21 and the HET-PBS and WT-PBS with an adjusted p value of 0.0007208620 and 0.0005539674 respectively
+
+**summary finding : average bout duration in wake and rem sleep is significantly different in ICV animals injected with the Syn21 virus**\
+
+
+#### average bout number in each sleep state - ICV injected - Syn20 virus\
+
+Filter dataframe to show only SYN20 virus
+```{r}
+data_sleep_icv_syn20 <- data_sleep_icv  %>%
+  filter(Group != "HET - SYN21")
+```
+
+```{r}
+data_summary <- data_sleep_icv_syn20  %>%
+  select(Group, period, bout_num_wake, bout_num_nrem, bout_num_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  filter(Group != "HET - SYN21")  %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(bout_num_wake), sdt_wake = sd(bout_num_wake), sem_wake = sd(bout_num_wake)/sqrt(n()),
+                   mean_nrem = mean(bout_num_nrem), sdt_nrem = sd(bout_num_nrem), sem_nrem = sd(bout_num_nrem)/sqrt(n()),
+                   mean_rem = mean(bout_num_rem), sdt_rem = sd(bout_num_rem), sem_rem = sd(bout_num_rem)/sqrt(n()))
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total bout numbers in wakefulness 
+kruskal.test(bout_num_wake ~ Group, data = data_sleep_icv_syn20)
+# nrem 
+kruskal.test(bout_num_nrem ~ Group, data = data_sleep_icv_syn20)
+# rem
+kruskal.test(bout_num_rem ~ Group, data = data_sleep_icv_syn20)
+
+```
+
+**Note** : from above it looks like the average bout number in wake is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn20 %>% dunn_test(bout_num_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and the HET-SYN20 with an adjusted p value of 0.005501396 
+
+
+**summary finding : average bout number in wake is significantly different in ICV animals injected with the Syn20 virus**\
+
+
+#### average bout number in each sleep state - ICV injected - Syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_icv_syn21 <- data_sleep_icv  %>%
+  filter(Group != "HET - SYN20")
+```
+
+Now lets look at average bout number between groups in IVC animals
+```{r}
+data_summary <- data_sleep_icv_syn21  %>%
+  select(Group, period, bout_num_wake, bout_num_nrem, bout_num_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(bout_num_wake), sdt_wake = sd(bout_num_wake), sem_wake = sd(bout_num_wake)/sqrt(n()),
+                   mean_nrem = mean(bout_num_nrem), sdt_nrem = sd(bout_num_nrem), sem_nrem = sd(bout_num_nrem)/sqrt(n()),
+                   mean_rem = mean(bout_num_rem), sdt_rem = sd(bout_num_rem), sem_rem = sd(bout_num_rem)/sqrt(n()))
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total bout numbers in wakefulness 
+kruskal.test(bout_num_wake ~ Group, data = data_sleep_icv_syn21)
+# nrem 
+kruskal.test(bout_num_nrem ~ Group, data = data_sleep_icv_syn21)
+# rem
+kruskal.test(bout_num_rem ~ Group, data = data_sleep_icv_syn21)
+
+```
+
+**Note** : from above it looks like the average bout number in wake is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_icv_syn21 %>% dunn_test(bout_num_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+
+This pairwise comparison demonstrates that there is a difference between the HET-PBS and the HET-SYN21 with an adjusted p value of 0.009345288
+
+**summary finding : average bout number in wake is significantly different in ICV animals injected with the Syn21 virus**\
+
+
+### Thalamus injected animals\
+
+#### total time in each state - th injected - syn20 virus\
+
+Now lets do all of the above again but for thalamus injected animals\
+
+Filter dataframe to show only SYN20 virus
+```{r}
+data_sleep_th_syn20 <- data_sleep_th  %>%
+  filter(Group != "HET - SYN21")
+```
+
+Look at means between groups in Thalamus injected animals
+```{r}
+data_summary <- data_sleep_th_syn20  %>%
+  select(Group, period, total_minutes_wake, total_minutes_nrem, total_minutes_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(total_minutes_wake), sdt_wake = sd(total_minutes_wake), sem_wake = sd(total_minutes_wake)/sqrt(n()),
+                   mean_nrem = mean(total_minutes_nrem), sdt_nrem = sd(total_minutes_nrem), sem_nrem = sd(total_minutes_nrem)/sqrt(n()),
+                   mean_rem = mean(total_minutes_rem), sdt_rem = sd(total_minutes_rem), sem_rem = sd(total_minutes_rem)/sqrt(n()))
+ 
+```
+
+Plot to have a look at data
+```{r}
+# total time spent in wake state
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN20")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_wake), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_wake), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_wake)-sdt_wake, ymax=as.numeric(mean_wake)+sdt_wake), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_th_syn20, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_wake))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean wake minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanWakeTime_groups_th_syn20.png",width = 4, height = 2.5)
+
+# total time spent in nrem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_nrem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_nrem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_nrem)-sdt_nrem, ymax=as.numeric(mean_nrem)+sdt_nrem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_th_syn20, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_nrem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean nrem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanNREMTime_groups_th_syn20.png",width = 4, height = 2.5)
+
+# total time spent in rem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_rem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_rem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_rem)-sdt_rem, ymax=as.numeric(mean_rem)+sdt_rem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_th_syn20, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_rem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#ACC2CFFF", "#979461FF")) +
+  labs(y="Mean rem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanREMTime_groups_th_syn20.png",width = 4, height = 2.5)
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(total_minutes_wake ~ Group, data = data_sleep_th_syn20)
+# then nrem 
+kruskal.test(total_minutes_nrem ~ Group, data = data_sleep_th_syn20)
+# finally, rem
+kruskal.test(total_minutes_rem ~ Group, data = data_sleep_th_syn20)
+
+```
+
+From above it looks like the total time spent in REM in this group is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_th_syn20 %>% dunn_test(total_minutes_rem ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+```
+
+This pairwise comparison demonstrates that there is a significant difference between the HET-PBS and the HET-SYN20 with an adjusted p value of 0.04884677 and a significant difference between the HET-PBS and the WT-PBS with an adjusted pvalue of 0.04711652
+
+**summary finding : average time spent in rem is significantly different in ICV animals injected with the Syn20 virus**\
+
+
+#### total time in each state - th injected - syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_th_syn21 <- data_sleep_th  %>%
+  filter(Group != "HET - SYN20")
+```
+
+Look at means between groups in Thalamus injected animals
+```{r}
+data_summary <- data_sleep_th_syn21  %>%
+  select(Group, period, total_minutes_wake, total_minutes_nrem, total_minutes_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(total_minutes_wake), sdt_wake = sd(total_minutes_wake), sem_wake = sd(total_minutes_wake)/sqrt(n()),
+                   mean_nrem = mean(total_minutes_nrem), sdt_nrem = sd(total_minutes_nrem), sem_nrem = sd(total_minutes_nrem)/sqrt(n()),
+                   mean_rem = mean(total_minutes_rem), sdt_rem = sd(total_minutes_rem), sem_rem = sd(total_minutes_rem)/sqrt(n()))
+ 
+```
+
+Plot to have a look at data
+```{r}
+# total time spent in wake state
+level_order <- c("WT - PBS", "HET - PBS", "HET - SYN21")
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_wake), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_wake), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_wake)-sdt_wake, ymax=as.numeric(mean_wake)+sdt_wake), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_th_syn21, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_wake))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean wake minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanWakeTime_groups_th_syn21.png",width = 4, height = 2.5)
+
+# total time spent in nrem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_nrem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_nrem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_nrem)-sdt_nrem, ymax=as.numeric(mean_nrem)+sdt_nrem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_th_syn21, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_nrem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean nrem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanNREMTime_groups_th_syn21.png",width = 4, height = 2.5)
+
+# total time spent in rem state
+ggplot(data=data_summary, aes(x = as.factor(Group), y = as.numeric(mean_rem), fill=factor(Group, level=level_order))) +
+  geom_bar(aes(x=factor(Group, level=level_order), y=mean_rem), stat="identity", alpha = 0.7) +
+  geom_errorbar( aes(x=factor(Group, level=level_order), ymin=as.numeric(mean_rem)-sdt_rem, ymax=as.numeric(mean_rem)+sdt_rem), width=0.2, colour="black", alpha=0.9, size=1) +
+  geom_jitter(data=data_sleep_th_syn21, position = position_jitter(seed = 1, width = 0.2), aes(x = factor(Group, level=level_order), y = as.numeric(total_minutes_rem))) +
+  scale_fill_manual(values=c(  "#F4E7C5FF", "#678096FF", "#979461FF")) +
+  labs(y="Mean rem minutes", x="") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size=10),
+        axis.text.y = element_text(size=10),
+        legend.position="right", 
+        legend.title = element_blank(),
+        text = element_text(size=10), 
+        legend.text=element_text(size=10), 
+        axis.title.y = element_text(margin = margin(t = 0, r = 20, b = 0, l = 0))) 
+ggsave(file = "MeanREMTime_groups_th_syn21.png",width = 4, height = 2.5)
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(total_minutes_wake ~ Group, data = data_sleep_th_syn21)
+# then nrem 
+kruskal.test(total_minutes_nrem ~ Group, data = data_sleep_th_syn21)
+# finally, rem
+kruskal.test(total_minutes_rem ~ Group, data = data_sleep_th_syn21)
+
+```
+
+**Note** : From above it looks like the total time spent in REM in this group is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_th_syn21 %>% dunn_test(total_minutes_rem ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+```
+
+This pairwise comparison demonstrates that there is no significant difference between the HET-PBS and the HET-SYN21 with an adjusted p value
+
+**summary finding : average time spent in each sleep state is not significantly different in ICV animals injected with the Syn21 virus**\
+
+
+#### average bout duration in each state - th injected - syn20 virus\
+
+Filter dataframe to show only SYN20 virus
+```{r}
+data_sleep_th_syn20 <- data_sleep_th  %>%
+  filter(Group != "HET - SYN21")
+```
+
+look at average bout duration between groups in TH injected animals
+```{r}
+# We might want to look at the data first to have a look at any group differences and check data
+data_summary <- data_sleep_th_syn20  %>%
+  select(Group, period, avg_bout_duration_wake, avg_bout_duration_nrem, avg_bout_duration_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(avg_bout_duration_wake), sdt_wake = sd(avg_bout_duration_wake), sem_wake = sd(avg_bout_duration_wake)/sqrt(n()),
+                   mean_nrem = mean(avg_bout_duration_nrem), sdt_nrem = sd(avg_bout_duration_nrem), sem_nrem = sd(avg_bout_duration_nrem)/sqrt(n()),
+                   mean_rem = mean(avg_bout_duration_rem), sdt_rem = sd(avg_bout_duration_rem), sem_rem = sd(avg_bout_duration_rem)/sqrt(n()))
+ 
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(avg_bout_duration_wake ~ Group, data = data_sleep_th_syn20)
+# nrem 
+kruskal.test(avg_bout_duration_nrem ~ Group, data = data_sleep_th_syn20)
+# rem
+kruskal.test(avg_bout_duration_rem ~ Group, data = data_sleep_th_syn20)
+
+```
+
+
+from above it looks like both the average bout duration in wake is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+first for wake state
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_th_syn20 %>% dunn_test(avg_bout_duration_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+This pairwise comparison demonstrates that there is a difference between the WT-PBS and the HET-SYN20 with an adjusted p value of 0.0008023705 
+
+**summary finding : average bout duration in wake is significantly different in ICV animals injected with the Syn20 virus**\
+
+
+#### average bout duration in each state - th injected - syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_th_syn21 <- data_sleep_th  %>%
+  filter(Group != "HET - SYN20")
+```
+
+look at average bout duration between groups in TH injected animals
+```{r}
+# We might want to look at the data first to have a look at any group differences and check data
+data_summary <- data_sleep_th_syn21  %>%
+  select(Group, period, avg_bout_duration_wake, avg_bout_duration_nrem, avg_bout_duration_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(avg_bout_duration_wake), sdt_wake = sd(avg_bout_duration_wake), sem_wake = sd(avg_bout_duration_wake)/sqrt(n()),
+                   mean_nrem = mean(avg_bout_duration_nrem), sdt_nrem = sd(avg_bout_duration_nrem), sem_nrem = sd(avg_bout_duration_nrem)/sqrt(n()),
+                   mean_rem = mean(avg_bout_duration_rem), sdt_rem = sd(avg_bout_duration_rem), sem_rem = sd(avg_bout_duration_rem)/sqrt(n()))
+ 
+
+```
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(avg_bout_duration_wake ~ Group, data = data_sleep_th_syn21)
+# nrem 
+kruskal.test(avg_bout_duration_nrem ~ Group, data = data_sleep_th_syn21)
+# rem
+kruskal.test(avg_bout_duration_rem ~ Group, data = data_sleep_th_syn21)
+
+```
+
+
+**Note** : from above it looks like both the average bout duration in wake is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_th_syn21 %>% dunn_test(avg_bout_duration_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+This pairwise comparison demonstrates that there is a difference between the WT-PBS and the HET-SYN21 with an adjusted p value of 0.0331462663 and a significant difference between the WT-PBS and HRT-SYN21 with an adjusted p value of 0.0001247125
+
+
+**summary finding : average bout duration in wake is significantly different in th animals injected with the Syn21 virus**\
+
+
+#### Average bout number in each state - th injected - syn20 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_th_syn20 <- data_sleep_th  %>%
+  filter(Group != "HET - SYN21")
+```
+
+Now lets look at average bout number between groups in th animals
+```{r}
+data_summary <- data_sleep_th_syn20  %>%
+  select(Group, period, bout_num_wake, bout_num_nrem, bout_num_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(bout_num_wake), sdt_wake = sd(bout_num_wake), sem_wake = sd(bout_num_wake)/sqrt(n()),
+                   mean_nrem = mean(bout_num_nrem), sdt_nrem = sd(bout_num_nrem), sem_nrem = sd(bout_num_nrem)/sqrt(n()),
+                   mean_rem = mean(bout_num_rem), sdt_rem = sd(bout_num_rem), sem_rem = sd(bout_num_rem)/sqrt(n()))
+```
+
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(bout_num_wake ~ Group, data = data_sleep_th_syn20)
+# nrem 
+kruskal.test(bout_num_nrem ~ Group, data = data_sleep_th_syn20)
+# rem
+kruskal.test(bout_num_rem ~ Group, data = data_sleep_th_syn20)
+
+```
+
+**Note** : from above it looks like the average bout number in wake is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_th_syn20 %>% dunn_test(bout_num_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+
+This pairwise comparison demonstrates that there is a difference between the WT-PBS and the HET-SYN20 with an adjusted p value of 0.002492304
+
+**summary finding : average bout number in wake is significantly different in th animals injected with the Syn20 virus**\
+
+
+#### Average bout number in each state - th injected - syn21 virus\
+
+Filter dataframe to show only SYN21 virus
+```{r}
+data_sleep_th_syn21 <- data_sleep_th  %>%
+  filter(Group != "HET - SYN20")
+```
+
+Now lets look at average bout number between groups in th animals
+```{r}
+data_summary <- data_sleep_th_syn21  %>%
+  select(Group, period, bout_num_wake, bout_num_nrem, bout_num_rem) %>%
+  dplyr::filter(period == 'total') %>%
+  dplyr::group_by(Group, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(bout_num_wake), sdt_wake = sd(bout_num_wake), sem_wake = sd(bout_num_wake)/sqrt(n()),
+                   mean_nrem = mean(bout_num_nrem), sdt_nrem = sd(bout_num_nrem), sem_nrem = sd(bout_num_nrem)/sqrt(n()),
+                   mean_rem = mean(bout_num_rem), sdt_rem = sd(bout_num_rem), sem_rem = sd(bout_num_rem)/sqrt(n()))
+```
+
+
+Now run Kruskal-Wallis test on this data
+```{r}
+# First look at differences between total time spent in wakefulness 
+kruskal.test(bout_num_wake ~ Group, data = data_sleep_th_syn21)
+# nrem 
+kruskal.test(bout_num_nrem ~ Group, data = data_sleep_th_syn21)
+# rem
+kruskal.test(bout_num_rem ~ Group, data = data_sleep_th_syn21)
+
+```
+
+**Note** : from above it looks like the average bout number in wake is significant, so lets run a pairwise comparison to find out which group it is significant for
+
+```{r}
+# 2. Perform Post-hoc Dunn's test with Holm correction
+dunn_result <- data_sleep_th_syn21 %>% dunn_test(bout_num_wake ~ Group, p.adjust.method = "holm")
+print(dunn_result)
+
+```
+
+This pairwise comparison demonstrates that there is a difference between the WT-PBS and the HET-SYN21 with an adjusted p value of 3.780657e-05 and WT-PBS and the HET-PBS with an adjusted p value of 4.083959e-02 and HET-PBS and HET-SYN21 with an adjusted p value of 4.083959e-02
+
+**summary finding : average bout number in wake is significantly different in th animals injected with the Syn21 virus**\
+
+
+### Hour by hour analysis ###
+
+Now lets Look at total time spent in different sleep states between groups in IVC injected animals across hours of the day\
+
+First load hour by hour data
+```{r}
+#set working directory
+setwd("/Users/sarahtennant/Work_EEGCore/Analysis/SYNGAPE8_comp/Data") 
+
+# load data
+data_sleep_icv_days = read.csv("analysis_hour_by_hour_all_animals_avg_ICV_2.csv", header = TRUE)
+data_sleep_th_days = read.csv("analysis_hour_by_hour_all_animals_avg_TH_new.csv", header = TRUE)
+
+```
+
+Lets have a look at the data
+```{r}
+# First lets Look at IVC animals.
+
+data_summary <- data_sleep_icv_days  %>%
+  select(Group, hour_of_day, wake_minutes_per_hour, nrem_minutes_per_hour, rem_minutes_per_hour, wake_bout_duration_per_hour, nrem_bout_duration_per_hour, rem_bout_duration_per_hour) %>%
+  dplyr::group_by(Group, hour_of_day, .drop=FALSE) %>%
+  dplyr::summarise(n = n(), mean_wake = mean(wake_minutes_per_hour), sdt_wake = sd(wake_minutes_per_hour), sem_wake = sd(wake_minutes_per_hour)/sqrt(n()),
+                   mean_nrem = mean(nrem_minutes_per_hour), sdt_nrem = sd(nrem_minutes_per_hour), sem_nrem = sd(nrem_minutes_per_hour)/sqrt(n()),
+                   mean_rem = mean(rem_minutes_per_hour), sdt_rem = sd(rem_minutes_per_hour), sem_rem = sd(rem_minutes_per_hour)/sqrt(n()),
+                   mean_wake_bout = mean(wake_bout_duration_per_hour), sdt_wake_bouts = sd(wake_bout_duration_per_hour), sem_wake_bouts = sd(wake_bout_duration_per_hour)/sqrt(n()),
+                   mean_nrem_bout = mean(nrem_bout_duration_per_hour), sdt_nrem_bouts = sd(nrem_bout_duration_per_hour), sem_nrem_bouts = sd(nrem_bout_duration_per_hour)/sqrt(n()),
+                   mean_rem_bout = mean(rem_bout_duration_per_hour), sdt_rem_bouts = sd(rem_bout_duration_per_hour), sem_rem_bouts = sd(rem_bout_duration_per_hour)/sqrt(n()))
+ 
+
+```
+
+
+run lmer on hour by hour data for ivc data
+```{r}
+# wake minutes per hour
+mm <- lme4::lmer(formula = wake_minutes_per_hour ~ as.factor(Group) * as.factor(hour_of_day) + (1 | ID), 
+                        data = data_sleep_icv_days, 
+                        na.action = na.exclude)
+
+modelAnova <- car::Anova(mm)
+print(modelAnova)
+
+
+# pairwise comparison
+emm <- emmeans(mm, ~ Group | hour_of_day)
+pairs(emm, adjust = "tukey")
+
+
+# nrem minutes per hour
+mm <- lme4::lmer(formula = nrem_minutes_per_hour ~ Group * as.factor(hour_of_day) + (1 | ID), 
+                        data = data_sleep_icv_days, 
+                        na.action = na.exclude)
+
+modelAnova <- car::Anova(mm)
+print(modelAnova)
+
+emm <- emmeans(mm, ~ Group | hour_of_day)
+pairs(emm, adjust = "tukey")
+
+# rem minutes per hour
+mm <- lme4::lmer(formula = rem_minutes_per_hour ~ Group * as.factor(hour_of_day) + (1 | ID), 
+                        data = data_sleep_icv_days, 
+                        na.action = na.exclude)
+
+modelAnova <- car::Anova(mm)
+print(modelAnova)
+
+emm <- emmeans(mm, ~ Group | hour_of_day)
+pairs(emm, adjust = "tukey")
+```
+
+
+
+```{r}
+# wake bout duration per hour
+mm <- lme4::lmer(formula = wake_bout_duration_per_hour ~ Group * as.factor(hour_of_day) + (1 | ID), 
+                        data = data_sleep_icv_days, 
+                        na.action = na.exclude)
+
+modelAnova <- car::Anova(mm)
+print(modelAnova)
+
+# pairwise comparison
+emm <- emmeans(mm, ~ Group | hour_of_day)
+pairs(emm, adjust = "tukey")
+
+
+# nrem bout duration per hour
+mm <- lme4::lmer(formula = nrem_bout_duration_per_hour ~ Group * as.factor(hour_of_day) + (1 | ID), 
+                        data = data_sleep_icv_days, 
+                        na.action = na.exclude)
+
+modelAnova <- car::Anova(mm)
+print(modelAnova)
+
+# pairwise comparison
+emm <- emmeans(mm, ~ Group | hour_of_day)
+pairs(emm, adjust = "tukey")
+
+
+# rem bout duration per hour
+mm <- lme4::lmer(formula = rem_bout_duration_per_hour ~ Group * as.factor(hour_of_day) + (1 | ID), 
+                        data = data_sleep_icv_days, 
+                        na.action = na.exclude)
+
+modelAnova <- car::Anova(mm)
+print(modelAnova)
+
+# pairwise comparison
+emm <- emmeans(mm, ~ Group | hour_of_day)
+pairs(emm, adjust = "tukey")
+
+```
+
+
